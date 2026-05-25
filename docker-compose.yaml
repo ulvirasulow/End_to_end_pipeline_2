@@ -1,0 +1,57 @@
+version: "3.8"
+
+x-airflow-common: &airflow-common
+  image: apache/airflow:2.9.3
+  environment:
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://fuelco:fuelco_pass_2025@postgres/fuelco_db
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__LOGGING__BASE_LOG_FOLDER: /opt/airflow/logs
+    AIRFLOW__SCHEDULER__DAG_DIR_LIST_INTERVAL: "30"
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./data:/opt/airflow/data
+    - ./logs:/opt/airflow/logs 
+  depends_on:
+    - postgres
+  user: "50000:0"
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: fuelco
+      POSTGRES_PASSWORD: fuelco_pass_2025
+      POSTGRES_DB: fuelco_db
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./scripts/init_db.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks:
+      - fuelco-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fuelco"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  airflow-webserver:
+    <<: *airflow-common
+    command: ["bash", "-c", "airflow db init && airflow users create --username admin --password admin123 --firstname Admin --lastname User --role Admin --email admin@fuelco.az || true && airflow webserver"]
+    ports:
+      - "8080:8080"
+    networks:
+      - fuelco-net
+    restart: unless-stopped
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: ["bash", "-c", "sleep 30 && airflow scheduler"]
+    networks:
+      - fuelco-net
+    restart: unless-stopped
+
+networks:
+  fuelco-net:
+
+volumes:
+  pg-data:
